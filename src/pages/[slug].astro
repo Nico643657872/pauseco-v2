@@ -1,0 +1,103 @@
+---
+import '../styles/global.css';
+
+// 1. Définition des routes (inchangé)
+export async function getStaticPaths() {
+  const response = await fetch(`https://api.notion.com/v1/databases/${import.meta.env.NOTION_DATABASE_ID}/query`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${import.meta.env.NOTION_API_KEY}`,
+      'Notion-Version': '2022-06-28',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      filter: { property: 'Statut', status: { equals: 'Publié' } }
+    })
+  });
+
+  const data = await response.json();
+
+  return data.results.map((page: any) => ({
+    params: { slug: page.properties.Slug?.rich_text[0]?.plain_text || 'erreur-slug' },
+    props: {
+        id: page.id, // <-- NOUVEAU : On passe l'ID précis de la page à l'étape suivante !
+        titre: page.properties.Titre?.title[0]?.plain_text || 'Sans titre',
+        date: page.properties.Date?.date?.start || 'Date inconnue',
+        cat: page.properties.Catégorie?.select?.name || 'Général'
+    }
+  }));
+}
+
+const { titre, date, cat, id } = Astro.props;
+
+// 2. NOUVEAU : On requête l'API pour récupérer les blocs de texte à l'intérieur de la page
+const blocksResponse = await fetch(`https://api.notion.com/v1/blocks/${id}/children`, {
+  method: 'GET',
+  headers: {
+    'Authorization': `Bearer ${import.meta.env.NOTION_API_KEY}`,
+    'Notion-Version': '2022-06-28'
+  }
+});
+const blocksData = await blocksResponse.json();
+const blocks = blocksData.results || [];
+
+// Petite fonction pour assembler les morceaux de phrases
+const renderText = (richTextArr: any) => {
+  if (!richTextArr) return '';
+  return richTextArr.map((t: any) => t.plain_text).join('');
+};
+---
+
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>{titre} - Pauséco</title>
+  </head>
+  <body class="bg-slate-900 text-slate-100 p-12">
+    <div class="max-w-3xl mx-auto">
+      
+      <a href="/" class="text-blue-400 hover:text-blue-300 font-bold mb-8 inline-block transition-colors">
+        ← Retour au Dashboard
+      </a>
+
+      <article class="mt-8 bg-slate-800 p-10 rounded-2xl border border-slate-700 shadow-2xl">
+        <header>
+          <span class="text-xs font-bold uppercase tracking-widest bg-blue-500/20 text-blue-400 px-3 py-1 rounded-full">
+            {cat}
+          </span>
+          <h1 class="text-4xl font-extrabold mt-6 text-white leading-tight">
+            {titre}
+          </h1>
+          <p class="text-slate-400 font-mono text-sm mt-4 mb-10 pb-10 border-b border-slate-700">
+            Publié le {date}
+          </p>
+        </header>
+
+        <div class="text-lg leading-relaxed">
+          {blocks.map((block: any) => {
+            if (block.type === 'paragraph') {
+              return <p class="mb-6 text-slate-300">{renderText(block.paragraph.rich_text)}</p>;
+            }
+            if (block.type === 'heading_2') {
+              return <h2 class="text-2xl font-bold text-white mt-10 mb-4">{renderText(block.heading_2.rich_text)}</h2>;
+            }
+            if (block.type === 'heading_3') {
+              return <h3 class="text-xl font-bold text-white mt-8 mb-3">{renderText(block.heading_3.rich_text)}</h3>;
+            }
+            if (block.type === 'bulleted_list_item') {
+              return <li class="text-slate-300 ml-6 list-disc mb-2">{renderText(block.bulleted_list_item.rich_text)}</li>;
+            }
+            // Si le bloc est vide (retour à la ligne), on met un espace
+            if (block.type === 'paragraph' && block.paragraph.rich_text.length === 0) {
+              return <br/>;
+            }
+            // Fallback silencieux pour les autres types non gérés
+            return null; 
+          })}
+        </div>
+      </article>
+
+    </div>
+  </body>
+</html>
