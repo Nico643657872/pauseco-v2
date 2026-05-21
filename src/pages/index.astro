@@ -1,14 +1,82 @@
 ---
 import '../styles/global.css';
+
+// On attaque l'API de Notion en direct, sans librairie capricieuse.
+const response = await fetch(`https://api.notion.com/v1/databases/${import.meta.env.NOTION_DATABASE_ID}/query`, {
+  method: 'POST',
+  headers: {
+    'Authorization': `Bearer ${import.meta.env.NOTION_API_KEY}`,
+    'Notion-Version': '2022-06-28',
+    'Content-Type': 'application/json'
+  },
+  body: JSON.stringify({
+    filter: {
+      property: 'Statut',
+      status: {
+        equals: 'Publié'
+      }
+    }
+  })
+});
+
+const data = await response.json();
+
+// Sécurité : si Notion renvoie une erreur (clé invalide, etc.), on ne crashe pas la page
+if (!response.ok) {
+  console.error("Erreur API Notion :", data);
+}
+
+// Extraction des données (avec protection si results est vide)
+const articles = data.results ? data.results.map((page: any) => {
+  return {
+    id: page.id,
+    titre: page.properties.Titre?.title[0]?.plain_text || 'Sans titre',
+    slug: page.properties.Slug?.rich_text[0]?.plain_text || '',
+    extrait: page.properties.ExtraitSEO?.rich_text[0]?.plain_text || '',
+    date: page.properties.Date?.date?.start || '',
+    categorie: page.properties.Catégorie?.select?.name || 'Général'
+  };
+}) : [];
 ---
+
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width" />
-    <title>Pauséco - V2</title>
+    <title>Pauséco - Dashboard</title>
   </head>
-  <body class="bg-slate-900 text-white flex flex-col items-center justify-center min-h-screen">
-    <h1 class="text-5xl font-bold text-blue-400 mb-4">Pauséco est en ligne 🚀</h1>
-    <p class="text-slate-400">Le moteur Astro et Tailwind fonctionnent parfaitement.</p>
+  <body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col items-center py-12 px-4">
+    <div class="max-w-4xl w-full">
+      <header class="border-b border-slate-800 pb-6 mb-8">
+        <h1 class="text-4xl font-bold text-blue-400">Pauséco Engine 🚀</h1>
+        <p class="text-slate-400 mt-2">Pipeline API Notion natif connecté avec succès.</p>
+      </header>
+
+      <main>
+        <h2 class="text-xl font-semibold mb-4 text-slate-300">Articles récupérés en base de données :</h2>
+        
+        <div class="grid gap-4">
+          {articles.length === 0 ? (
+            <p class="text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg p-4">
+              Aucun article trouvé. Vérifie que ton statut est bien sur "Publié" ou regarde le terminal pour voir les erreurs Notion.
+            </p>
+          ) : (
+            articles.map((article) => (
+              <div class="bg-slate-800 border border-slate-700/50 rounded-xl p-6 shadow-xl">
+                <div class="flex items-center gap-2 mb-2">
+                  <span class="text-xs font-semibold uppercase tracking-wider bg-blue-500/10 text-blue-400 px-2 py-1 rounded">
+                    {article.categorie}
+                  </span>
+                  <span class="text-xs text-slate-500">{article.date}</span>
+                </div>
+                <h3 class="text-2xl font-bold text-white mb-2">{article.titre}</h3>
+                <p class="text-slate-400 mb-4">{article.extrait}</p>
+                <div class="text-xs text-slate-500 font-mono">Slug de l'URL : /{article.slug}</div>
+              </div>
+            ))
+          )}
+        </div>
+      </main>
+    </div>
   </body>
 </html>
